@@ -269,13 +269,14 @@ Chatwoot 保存渠道配置时可能重新注册原生 Webhook，绕过过滤入
 
 ### 自建镜像与服务器部署
 
-合并到 main 后，GitHub Actions 运行测试并将 amd64 镜像发布到本仓库所有者的 GHCR。机器人镜像为 `ghcr.io/imrelax/chatwoot-telegram-bot`，模型服务镜像为 `ghcr.io/imrelax/chatwoot-telegram-spam-model`。每个镜像同时发布 `latest` 和 `sha-完整提交SHA` 标签。生产环境建议固定提交标签。
+GitHub Actions 仅运行测试。服务器从 GitHub 拉取源码后本地构建两个镜像。机器人镜像为 `imrelax/chatwoot-telegram-bot`，模型服务镜像为 `imrelax/chatwoot-telegram-spam-model`。镜像标签使用完整提交 SHA。
 
-对于已经连接到 `chatwoot_default` 网络的现有部署，保留原有 Compose 文件和数据挂载，复制本仓库的 `docker-compose.deploy.yml` 到部署目录。在 .env 中设置 `BOT_IMAGE_SHA` 为成功构建的完整提交 SHA，使用以下命令拉取并启动。
+对于已经连接到 `chatwoot_default` 网络的现有部署，保留原有 Compose 文件和数据挂载，复制本仓库的 `docker-compose.deploy.yml` 到部署目录。在 .env 中设置 `BOT_IMAGE_SHA` 为成功构建的完整提交 SHA，先在源码目录分别构建两个镜像，再启动。
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.deploy.yml pull
-docker compose -f docker-compose.yml -f docker-compose.deploy.yml up -d
+docker build -t imrelax/chatwoot-telegram-bot:$BOT_IMAGE_SHA .
+docker build -t imrelax/chatwoot-telegram-spam-model:$BOT_IMAGE_SHA ./spam-model
+docker compose -f docker-compose.yml -f docker-compose.deploy.yml up -d --no-build --pull never
 ```
 
-私有镜像需要先登录 GHCR。模型首次启动会下载权重并缓存，检查健康状态后再启用 Telegram 入口。此部署覆盖文件适用于使用外部 `chatwoot_default` 网络的现有服务器。其他环境需调整网络配置。保留旧镜像标签和 Compose 文件以便回滚。
+无需登录镜像仓库。模型首次启动会下载权重并缓存，检查健康状态后再启用 Telegram 入口。此部署覆盖文件适用于使用外部 `chatwoot_default` 网络的现有服务器。其他环境需调整网络配置。保留旧镜像标签和 Compose 文件以便回滚。

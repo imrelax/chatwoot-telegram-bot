@@ -1,9 +1,9 @@
-# Overlay for an existing Chatwoot Compose deployment.
+# Overlay for a server with locally built images and chatwoot_default.
 services:
   bot:
-    image: ghcr.io/imrelax/chatwoot-telegram-bot:sha-${BOT_IMAGE_SHA:?Set BOT_IMAGE_SHA}
+    image: imrelax/chatwoot-telegram-bot:${BOT_IMAGE_SHA:?Set BOT_IMAGE_SHA}
   spam-model:
-    image: ghcr.io/imrelax/chatwoot-telegram-spam-model:sha-${BOT_IMAGE_SHA:?Set BOT_IMAGE_SHA}
+    image: imrelax/chatwoot-telegram-spam-model:${BOT_IMAGE_SHA:?Set BOT_IMAGE_SHA}
     restart: unless-stopped
     mem_limit: 3g
     volumes:
