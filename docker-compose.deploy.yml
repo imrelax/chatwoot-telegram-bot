@@ -1,9 +1,9 @@
-# Overlay for a server with locally built images and chatwoot_default.
+# Overlay for GitHub Container Registry images and the existing chatwoot_default network.
 services:
   bot:
-    image: imrelax/chatwoot-telegram-bot:${BOT_IMAGE_SHA:?Set BOT_IMAGE_SHA}
+    image: ghcr.io/imrelax/chatwoot-telegram-bot:${BOT_IMAGE_SHA:?Set BOT_IMAGE_SHA}
   spam-model:
-    image: imrelax/chatwoot-telegram-spam-model:${BOT_IMAGE_SHA:?Set BOT_IMAGE_SHA}
+    image: ghcr.io/imrelax/chatwoot-telegram-spam-model:${BOT_IMAGE_SHA:?Set BOT_IMAGE_SHA}
     restart: unless-stopped
     mem_limit: 3g
     volumes:
@@ -18,3 +18,6 @@ services:
       start_period: 600s
 volumes:
   spam-model-cache:
+networks:
+  chatwoot_default:
+    external: true

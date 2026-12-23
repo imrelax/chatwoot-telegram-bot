@@ -17,29 +17,25 @@
 - 文字、图片、文档、视频、语音、贴纸等附件转发
 - 会话解决、重开、客户资料和 /canned 预设回复
 - SQLite 保存消息与话题映射
-- 可选入站文本过滤、管理员审核与人工放行
+- 入站文本过滤，支持静默自动拦截、观察和人工审核
 
-## 服务器本地打包
+## GitHub 构建
 
-需要 Docker、Docker Compose 和可访问 GitHub、Docker Hub、Hugging Face 的网络。GitHub Actions 仅执行测试，镜像在服务器本地构建。
+推送到 main 后，GitHub Actions 先运行测试，再将两个镜像发布到 GHCR。
 
-在仓库目录执行，使用当前提交 SHA 作为镜像标签。
+- `ghcr.io/imrelax/chatwoot-telegram-bot`
+- `ghcr.io/imrelax/chatwoot-telegram-spam-model`
 
-```sh
-export BOT_IMAGE_SHA=$(git rev-parse HEAD)
-docker build -t imrelax/chatwoot-telegram-bot:$BOT_IMAGE_SHA .
-docker build -t imrelax/chatwoot-telegram-spam-model:$BOT_IMAGE_SHA ./spam-model
-```
-
-两个镜像均保存在当前 Docker 主机。无需推送镜像仓库。
+镜像使用完整提交 SHA 和 latest 标签。生产部署使用完整 SHA，便于回滚。Bot 支持 amd64 和 arm64，模型镜像支持 amd64。
 
 ## 部署
 
 复制 `.env.example` 为 `.env`，填写客服 Bot Token、管理员 ID、Chatwoot 地址、账户 ID 和访问令牌。客户 Bot 与客服 Bot 必须使用不同 Token。建议设置 Chatwoot Webhook 签名密钥，并在 Chatwoot Webhook 中启用对应密钥和 message_created、conversation_status_changed 事件。
 
-对于连接到外部 `chatwoot_default` 网络的现有部署，保留原 Compose 的数据卷、网络和话题样式覆盖，使用本仓库 `docker-compose.deploy.yml` 作为覆盖文件。在部署目录的 .env 中设置 `BOT_IMAGE_SHA` 为已构建的完整提交 SHA。
+对于连接到外部 `chatwoot_default` 网络的现有部署，保留服务器原 Compose 的数据卷、网络、固定 IP 和话题样式覆盖，使用本仓库 `docker-compose.deploy.yml` 作为覆盖文件。在部署目录的 .env 中设置 `BOT_IMAGE_SHA` 为 Actions 成功发布的完整提交 SHA。私有镜像需先登录 GHCR。
 
 ```sh
+docker compose -f docker-compose.yml -f docker-compose.deploy.yml pull
 docker compose -f docker-compose.yml -f docker-compose.deploy.yml up -d --no-build --pull never
 docker compose -f docker-compose.yml -f docker-compose.deploy.yml ps
 ```
@@ -56,9 +52,11 @@ docker compose -f docker-compose.yml -f docker-compose.deploy.yml ps
 4. 设置 `SPAM_FILTER_MODE=observe` 和 `SPAM_THRESHOLD=0.95`，重新创建 bot 容器。
 5. 使用 HTTPS 反向代理公开中间件的 `/telegram-ingress`，并通过 Telegram Bot API 的 setWebhook 为客户 Bot 设置该地址和 `secret_token`。密钥须与第一步一致。切换前保存原 Webhook 地址。
 
-观察模式记录高分事件并继续转发。评估误判后，可改为 `SPAM_FILTER_MODE=review`。高分消息将存入 SQLite 并通知管理员，管理员可在客服 Bot 私聊中放行或拒绝。`/spam_pending` 可查看最近 20 条待审核记录。
+观察模式记录高分事件并继续转发。可设置 `SPAM_FILTER_MODE=auto` 静默拦截高分消息，不转发 Chatwoot，也不通知管理员。自动模式忽略 /start 命令，客户发送实际问题后才创建会话。模型异常时返回 503，让 Telegram 重试。
 
-模型故障或超时会放行消息。非文本更新直接转发。Chatwoot 转发失败时返回 502，Telegram 可重试。模型服务端口无需公开。待审核数据包含原始消息，应限制数据目录访问并安排清理。
+`SPAM_FILTER_MODE=review` 将高分消息存入 SQLite 并通知管理员审核。`/spam_pending` 可查看最近 20 条待审核记录。
+
+观察和审核模式在模型故障或超时时放行消息。纯附件等无文本更新直接转发，文本模型无法判断其内容。Chatwoot 转发失败时返回 502，Telegram 可重试。模型服务端口无需公开。待审核数据包含原始消息，应限制数据目录访问并安排清理。
 
 Chatwoot 保存 Telegram 渠道配置时可能重新注册原生 Webhook。检查当前地址，必要时重新设置过滤入口。回滚时恢复原 Webhook，并使用旧镜像和原 Compose 配置。
 

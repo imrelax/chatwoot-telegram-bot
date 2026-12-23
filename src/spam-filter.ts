@@ -13,8 +13,14 @@ const mode = process.env.SPAM_FILTER_MODE || 'observe';
 const threshold = Number(process.env.SPAM_THRESHOLD || '0.95');
 
 function enabled() {
-    return !!secret && !!upstream && !!modelUrl && ['observe', 'review'].includes(mode)
+    return !!secret && !!upstream && !!modelUrl && ['observe', 'review', 'auto'].includes(mode)
         && Number.isFinite(threshold) && threshold > 0 && threshold <= 1;
+}
+
+// A Telegram start command contains no support request. Forwarding it creates
+// a Chatwoot conversation even when the visitor never sends a question.
+export function isStartCommand(text: unknown): boolean {
+    return typeof text === 'string' && /^\/start(?:@[a-z0-9_]+)?(?:\s|$)/i.test(text.trim());
 }
 
 function authenticated(value: string | undefined) {
@@ -40,6 +46,10 @@ export async function telegramIngress(req: Request, res: Response) {
     }
     const update = req.body;
     if (!Number.isSafeInteger(update?.update_id)) { res.sendStatus(400); return; }
+    if (mode === 'auto' && (isStartCommand(update?.message?.text) || isStartCommand(update?.edited_message?.text))) {
+        log.info('Ignored Telegram start command', { updateId: update.update_id });
+        res.sendStatus(200); return;
+    }
     const payload = JSON.stringify(update);
     const text = update?.message?.text || update?.message?.caption
         || update?.edited_message?.text || update?.edited_message?.caption;
@@ -57,6 +67,11 @@ export async function telegramIngress(req: Request, res: Response) {
             if (!Number.isFinite(score) || score < 0 || score > 1.001) throw new Error('Invalid scores');
             if (score >= threshold) {
                 log.info('Suspicious Telegram update', { updateId: update.update_id, score, mode });
+                if (mode === 'auto') {
+                    // Acknowledge to Telegram without forwarding or notifying
+                    // the administrator. No manual review is required.
+                    res.sendStatus(200); return;
+                }
                 if (mode === 'review') {
                     const inserted = saveSpamReview(update.update_id, payload, score);
                     if (inserted) {
@@ -73,7 +88,12 @@ export async function telegramIngress(req: Request, res: Response) {
                 }
             }
         } catch {
-            // Classification failures must not prevent normal conversations.
+            if (mode === 'auto') {
+                // Telegram retries non-2xx deliveries. Never forward an
+                // unclassified message while automatic filtering is active.
+                log.warn('Spam check unavailable; requesting retry', { updateId: update.update_id });
+                res.sendStatus(503); return;
+            }
             log.warn('Spam check failed; forwarding update', { updateId: update.update_id });
         }
     }
