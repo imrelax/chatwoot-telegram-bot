@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { telegramIngress } from './spam-filter';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { config } from './config';
@@ -243,6 +244,8 @@ async function handleConversationStatusChanged(event: ChatwootConversationStatus
 }
 
 // ============ Routes ============
+
+app.post('/telegram-ingress', telegramIngress);
 
 app.get('/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok', uptime: process.uptime() });

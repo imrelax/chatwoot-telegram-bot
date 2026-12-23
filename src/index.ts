@@ -3,7 +3,7 @@ import { app } from './server';
 import { bot } from './bot';
 import './bot'; // 确保 bot handlers 注册（callback router 在 import 时挂载）
 import { config } from './config';
-import { initDb as initDatabase, closeDb } from './database';
+import { initDb as initDatabase, closeDb, initSpamReview } from './database';
 import { createLogger, closeLogger } from './logger';
 
 const log = createLogger('main');
@@ -11,6 +11,7 @@ const PORT = config.port;
 
 async function start() {
     initDatabase();
+    initSpamReview();
     log.info('Database initialized');
 
     // 在 launch 之前先验证 token：bot.launch() 在 polling 模式下永远不 resolve，

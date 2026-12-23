@@ -1,0 +1,15 @@
+# 与主 compose 文件一起使用
+services:
+  spam-model:
+    build: ./spam-model
+    restart: unless-stopped
+    volumes:
+      - spam-model-cache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 600s
+volumes:
+  spam-model-cache:

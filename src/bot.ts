@@ -2,7 +2,7 @@ import type { Context } from 'telegraf';
 import type { Message } from 'telegraf/types';
 import { bot } from './bot-instance';
 import { config } from './config';
-import { getMapping, getTopicByTopicId } from './database';
+import { getMapping, getTopicByTopicId, listPendingSpamReviews } from './database';
 import {
     createMessage,
     createMessageWithAttachment,
@@ -10,6 +10,7 @@ import {
     getCannedResponses,
 } from './chatwoot';
 import { createLogger, extractAxiosError } from './logger';
+import { handleSpamCallback } from './spam-filter';
 import { dispatchCallback } from './callback-router';
 import { sendCannedResponsePage } from './canned';
 
@@ -76,6 +77,25 @@ function resolveConversationId(ctx: Context): number | null {
     const mapping = getMapping(replyTo.message_id);
     return mapping ? mapping.chatwoot_conversation_id : null;
 }
+
+bot.command('spam_pending', async (ctx) => {
+    if (!isAdmin(ctx) || ctx.chat?.type !== 'private') return;
+    const rows = listPendingSpamReviews();
+    if (!rows.length) { await ctx.reply('暂无待审核消息。'); return; }
+    for (const row of rows) {
+        let preview = '';
+        try {
+            const update = JSON.parse(row.payload);
+            preview = String(update.message?.text || update.message?.caption || update.edited_message?.text || update.edited_message?.caption || '').slice(0, 3000);
+        } catch { /* damaged record */ }
+        await ctx.reply(`待审核 #${row.update_id} · 评分 ${row.score.toFixed(3)} · ${row.created_at} UTC\n\n${preview}`, {
+            reply_markup: { inline_keyboard: [[
+                { text: '放行', callback_data: `spam_release:${row.update_id}` },
+                { text: '拒绝', callback_data: `spam_reject:${row.update_id}` },
+            ]] },
+        });
+    }
+});
 
 // ============ /canned Command ============
 
@@ -154,6 +174,7 @@ bot.on('text', async (ctx) => {
 // ============ Callback Query Handler ============
 
 bot.on('callback_query', async (ctx) => {
+    if ('data' in ctx.callbackQuery && await handleSpamCallback(ctx, ctx.callbackQuery.data)) return;
     await dispatchCallback(ctx);
 });
 

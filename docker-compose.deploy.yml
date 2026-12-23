@@ -1,0 +1,20 @@
+# Overlay for an existing Chatwoot Compose deployment.
+services:
+  bot:
+    image: ghcr.io/imrelax/chatwoot-telegram-bot:sha-${BOT_IMAGE_SHA:?Set BOT_IMAGE_SHA}
+  spam-model:
+    image: ghcr.io/imrelax/chatwoot-telegram-spam-model:sha-${BOT_IMAGE_SHA:?Set BOT_IMAGE_SHA}
+    restart: unless-stopped
+    mem_limit: 3g
+    volumes:
+      - spam-model-cache:/root/.cache/huggingface
+    networks:
+      - chatwoot_default
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 600s
+volumes:
+  spam-model-cache:

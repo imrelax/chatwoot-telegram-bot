@@ -160,3 +160,43 @@ export function closeDb() {
         log.warn('Failed to close database', { error: String(err) });
     }
 }
+
+// ============ Telegram spam review ============
+
+export function initSpamReview() {
+    db.exec(`CREATE TABLE IF NOT EXISTS spam_reviews (
+        update_id INTEGER PRIMARY KEY,
+        payload TEXT NOT NULL,
+        score REAL NOT NULL,
+        state TEXT NOT NULL DEFAULT 'pending',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`);
+    // A restart may interrupt a manual release. Allow an operator to retry it.
+    db.prepare("UPDATE spam_reviews SET state = 'pending' WHERE state = 'releasing'").run();
+}
+
+export function saveSpamReview(id: number, payload: string, score: number): boolean {
+    return db.prepare("INSERT OR IGNORE INTO spam_reviews (update_id, payload, score) VALUES (?, ?, ?)")
+        .run(id, payload, score).changes > 0;
+}
+
+export function claimSpamReview(id: number): string | undefined {
+    return db.transaction(() => {
+        const row = db.prepare("SELECT payload FROM spam_reviews WHERE update_id = ? AND state = 'pending'").get(id) as { payload: string } | undefined;
+        if (!row) return undefined;
+        db.prepare("UPDATE spam_reviews SET state = 'releasing' WHERE update_id = ?").run(id);
+        return row.payload;
+    })();
+}
+
+export function finishSpamReview(id: number, state: 'pending' | 'released' | 'rejected') {
+    db.prepare("UPDATE spam_reviews SET state = ?, payload = CASE WHEN ? = 'pending' THEN payload ELSE '' END WHERE update_id = ? AND state = 'releasing'").run(state, state, id);
+}
+
+export function rejectSpamReview(id: number): boolean {
+    return db.prepare("UPDATE spam_reviews SET state = 'rejected', payload = '' WHERE update_id = ? AND state = 'pending'").run(id).changes > 0;
+}
+
+export function listPendingSpamReviews() {
+    return db.prepare("SELECT update_id, score, created_at, payload FROM spam_reviews WHERE state = 'pending' ORDER BY created_at DESC LIMIT 20").all() as Array<{ update_id: number; score: number; created_at: string; payload: string }>;
+}

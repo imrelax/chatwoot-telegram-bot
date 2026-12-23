@@ -2,9 +2,9 @@
 
 <div align="center">
 
-[![GitHub Container Registry](https://img.shields.io/badge/ghcr.io-shannon--x%2Fchatwoot--telegram--bot-blue?logo=github)](https://github.com/Shannon-x/chatwoot-telegram-bot/pkgs/container/chatwoot-telegram-bot)
-[![GitHub Actions](https://img.shields.io/github/actions/workflow/status/Shannon-x/chatwoot-telegram-bot/docker-build.yml?branch=main&label=Docker%20Build)](https://github.com/Shannon-x/chatwoot-telegram-bot/actions)
-[![License](https://img.shields.io/github/license/Shannon-x/chatwoot-telegram-bot)](./LICENSE)
+[![GitHub Container Registry](https://img.shields.io/badge/ghcr.io-shannon--x%2Fchatwoot--telegram--bot-blue?logo=github)](https://github.com/imrelax/chatwoot-telegram-bot/pkgs/container/chatwoot-telegram-bot)
+[![GitHub Actions](https://img.shields.io/github/actions/workflow/status/imrelax/chatwoot-telegram-bot/docker-build.yml?branch=main&label=Docker%20Build)](https://github.com/imrelax/chatwoot-telegram-bot/actions)
+[![License](https://img.shields.io/github/license/imrelax/chatwoot-telegram-bot)](./LICENSE)
 
 一个轻量级、功能强大的 Chatwoot 和 Telegram 双向消息桥接服务。
 
@@ -145,7 +145,7 @@ nano docker-compose.yml
 ```yaml
 services:
   bot:
-    image: ghcr.io/shannon-x/chatwoot-telegram-bot:latest
+    image: ghcr.io/imrelax/chatwoot-telegram-bot:latest
     container_name: telegram-chatwoot-bot
     restart: unless-stopped
     ports:
@@ -249,4 +249,33 @@ server {
 
 欢迎提交 Issue 和 Pull Request！如果这个项目对您有帮助，请给个 ⭐ Star！
 
-MIT License © 2025 [Shannon-x](https://github.com/Shannon-x)
+MIT License © 2025 [imrelax](https://github.com/imrelax)
+
+## 可选的 Telegram 入站垃圾识别
+
+使用本地运行的 [Horizon-Labs/phishing-scam-detector-base](https://huggingface.co/Horizon-Labs/phishing-scam-detector-base) 对文本和媒体说明进行分类。模型输出 legitimate、spam、fraud 三类分数。该模型可能误判正常咨询，中文 Telegram 实际效果需要用业务样本验证。
+
+### 接入方式
+
+现有客服 Bot 的轮询和话题功能保持原样。客户 Bot 的 Webhook 需要单独指向中间件的 `/telegram-ingress`。中间件将放行的原始更新转给 Chatwoot 原生 Telegram 接口。两个 Bot 必须使用不同的 Token。
+
+1. 在现有部署目录准备环境变量。为 `TELEGRAM_INGRESS_SECRET` 设置随机密钥，`TELEGRAM_INGRESS_UPSTREAM` 填 Chatwoot 原生的完整 Telegram Webhook 地址，`SPAM_MODEL_URL` 填 `http://spam-model:8000`。
+2. 使用 `docker compose -f docker-compose.yml -f docker-compose.spam.yml up -d --build` 启动。首次启动需下载模型和依赖，CPU 推理需要足够内存与磁盘空间。不要对公网开放模型端口。
+3. 通过 HTTPS 反向代理公开中间件的 `/telegram-ingress`。通过 Telegram Bot API 的 `setWebhook` 将客户 Bot 的地址设为该入口，`secret_token` 设为上述随机密钥。不要在命令历史或日志中留下 Bot Token。记录原 Webhook 地址以便回滚。
+4. 默认 `SPAM_FILTER_MODE=observe`，只记录高分事件并继续转发。检查真实咨询的误判情况后，可设置 `SPAM_FILTER_MODE=review`，将达到 `SPAM_THRESHOLD`（默认 0.95）的消息存入 SQLite，并通知管理员。管理员可在客服 Bot 私聊中点击放行或拒绝，使用 `/spam_pending` 查看最近 20 条待审核记录的编号和评分。
+5. 模型故障或超时会放行消息。Chatwoot 转发失败时返回 502，让 Telegram 重试。非文本更新直接转发。人工放行失败时可重试。
+
+Chatwoot 保存渠道配置时可能重新注册原生 Webhook，绕过过滤入口。发生这种情况需重新设置客户 Bot 的 Webhook。回滚时将该 Bot 的 Webhook 恢复为原 Chatwoot 地址。上线前请测试文字、附件、客服回复和人工放行。待审核原始更新保存在 SQLite 中，需限制数据目录访问并安排清理。转发超时但上游已收到时可能产生重复消息。
+
+### 自建镜像与服务器部署
+
+合并到 main 后，GitHub Actions 运行测试并将 amd64 镜像发布到本仓库所有者的 GHCR。机器人镜像为 `ghcr.io/imrelax/chatwoot-telegram-bot`，模型服务镜像为 `ghcr.io/imrelax/chatwoot-telegram-spam-model`。每个镜像同时发布 `latest` 和 `sha-完整提交SHA` 标签。生产环境建议固定提交标签。
+
+对于已经连接到 `chatwoot_default` 网络的现有部署，保留原有 Compose 文件和数据挂载，复制本仓库的 `docker-compose.deploy.yml` 到部署目录。在 .env 中设置 `BOT_IMAGE_SHA` 为成功构建的完整提交 SHA，使用以下命令拉取并启动。
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.deploy.yml pull
+docker compose -f docker-compose.yml -f docker-compose.deploy.yml up -d
+```
+
+私有镜像需要先登录 GHCR。模型首次启动会下载权重并缓存，检查健康状态后再启用 Telegram 入口。此部署覆盖文件适用于使用外部 `chatwoot_default` 网络的现有服务器。其他环境需调整网络配置。保留旧镜像标签和 Compose 文件以便回滚。
