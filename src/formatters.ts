@@ -253,6 +253,10 @@ export function extractContactCard(event: ChatwootMessageEvent): ContactCardInfo
     // 持久的联系人属性（contact level，registered country/city）
     const contactAttrs: ChatwootAdditionalAttributes =
         contact?.additional_attributes || metaSender?.additional_attributes || {};
+    const rawTelegramUsername = contactAttrs.username;
+    const telegramUsername = typeof rawTelegramUsername === 'string' && rawTelegramUsername.trim()
+        ? `@${rawTelegramUsername.trim().replace(/^@+/, '')}`
+        : undefined;
 
     // 当前会话属性（conversation level，本次会话的浏览器/IP/referer 等）
     const convAttrs: ChatwootAdditionalAttributes = conversation?.additional_attributes || {};
@@ -283,6 +287,7 @@ export function extractContactCard(event: ChatwootMessageEvent): ContactCardInfo
     return {
         contactId: contact?.id ?? metaSender?.id,
         name,
+        telegramUsername,
         email: contact?.email || metaSender?.email,
         phoneNumber: contact?.phone_number || metaSender?.phone_number,
         identifier: contact?.identifier || metaSender?.identifier,
@@ -417,6 +422,7 @@ export function renderContactCard(
 
     // === 身份 ===
     lines.push(`👤 <b>${escapeHtml(info.name)}</b>  <code>#${conversationId}</code>`);
+    if (info.telegramUsername) lines.push(`✈️ ${escapeHtml(info.telegramUsername)}`);
     lines.push('━━━━━━━━━━━━━━━━');
 
     if (info.email) lines.push(`📧 ${escapeHtml(info.email)}`);
@@ -633,18 +639,20 @@ export function renderContactDetailMessage(
 export function renderForwardedMessage(params: {
     messageType: 'incoming' | 'outgoing';
     senderName: string;
+    senderUsername?: string;
     senderEmail?: string;
     content: string;
     attachmentCount: number;
 }): string {
-    const { messageType, senderName, senderEmail, content, attachmentCount } = params;
+    const { messageType, senderName, senderUsername, senderEmail, content, attachmentCount } = params;
     const safeName = escapeHtml(senderName);
+    const safeUsername = senderUsername ? ` · ${escapeHtml(senderUsername.startsWith('@') ? senderUsername : `@${senderUsername}`)}` : '';
     const safeEmail = senderEmail ? ` (${escapeHtml(senderEmail)})` : '';
     const safeBody = markdownToTelegramHtml(content);
     const attachmentHint = attachmentCount > 0 ? `\n📎 附件：${attachmentCount} 个` : '';
 
     if (messageType === 'incoming') {
-        return `👤 <b>${safeName}</b>${safeEmail}\n💬 ${safeBody}${attachmentHint}`;
+        return `👤 <b>${safeName}</b>${safeUsername}${safeEmail}\n💬 ${safeBody}${attachmentHint}`;
     }
     return `🤖 <b>${safeName}</b> (客服/AI)\n📤 ${safeBody}${attachmentHint}`;
 }
