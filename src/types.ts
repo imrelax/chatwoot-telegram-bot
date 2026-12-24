@@ -166,6 +166,8 @@ export interface ContactCardInfo {
     /** 联系人 ID（用于按钮点击后调 API 拉详情） */
     contactId?: number;
     name: string;
+    /** Telegram username, without or with the leading @ */
+    telegramUsername?: string;
     email?: string;
     phoneNumber?: string;
     identifier?: string;
