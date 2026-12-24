@@ -175,6 +175,7 @@ async function handleMessageCreated(event: ChatwootMessageEvent) {
     const text = renderForwardedMessage({
         messageType,
         senderName,
+        senderUsername: messageType === 'incoming' ? contactCard.telegramUsername : undefined,
         senderEmail,
         content: messageContent,
         attachmentCount: attachments.length,
